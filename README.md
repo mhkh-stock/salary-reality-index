@@ -17,15 +17,20 @@ medians.
    stop counting.
 3. **Stats board:** filter by role + city + experience + work type. For the
    filtered set of APPROVED, non-example reports only: median, 25th and 75th
-   percentile, count, min, max of monthly base salary, plus the median total
+   percentile, count of monthly base salary (min/max are never published),
+   plus the median total
    monthly equivalent (base + bonus ÷ 12). Median for an even count is the
    average of the two middle values; percentiles use the nearest-rank method.
-4. **Small-sample honesty:** fewer than 3 matching approved reports → the
-   numbers show with a clear "small sample — treat with care" label. Zero
-   matches → an honest empty state, never a 0 or an invented figure.
+4. **Small-n suppression (server-enforced):** fewer than 5 matching approved
+   reports → NO statistic is published at all (median/percentiles/total and
+   the exact count are withheld), because an aggregate of a tiny group can be
+   one person's exact salary. Zero matches → an honest empty state, never a
+   0 or an invented figure. Under 10 → "small sample" label.
 5. **Company rule (server-enforced):** a company name is displayed only when
-   at least 3 approved reports name it. Below 3 it stays hidden — that
+   at least 5 approved reports name it. Below 5 it stays hidden — that
    protects reporters. The rule is enforced in the API, not just the page.
+   Submit throttling (5/hour per hashed IP) and admin-code throttling
+   (10 failures/15 min) are DB-backed; only a salted IP hash is stored.
 6. **Reference panel (separate):** published figures from Levels.fyi,
    PayScale, Indeed Pakistan and guide ranges, each with figure, source,
    date, sample size where known, and what it counts (total comp vs base).
@@ -54,7 +59,7 @@ medians.
 ```bash
 ADMIN_CODE=your-private-code node server.js   # REQUIRED — server exits without it; there is no default code
 DB_FILE=/tmp/salary.sqlite ADMIN_CODE=your-private-code node server.js   # custom DB path (SnapDeploy)
-node test.js              # 71 tests, full test suite on a throwaway DB (uses a dummy test code)
+node test.js              # 83 tests, full test suite on a throwaway DB (uses a dummy test code)
 ```
 
 ## API
@@ -63,7 +68,7 @@ node test.js              # 71 tests, full test suite on a throwaway DB (uses a 
 - `GET /api/meta` — allowed roles, cities, experience bands, work types.
 - `GET /api/stats?role=&city=&exp=&work=` — approved-only stats.
 - `GET /api/reference` — published figures with source + date.
-- `GET /api/companies` — only companies with ≥ 3 approved reports, medians.
+- `GET /api/companies` — only companies with ≥ 5 approved reports, medians.
 - `POST /api/report` — creates a PENDING report. Validates role/city/exp
   against the allowed lists and base salary as a positive number under PKR
   50,000,000/month and yearly bonus under PKR 600,000,000, else 400.

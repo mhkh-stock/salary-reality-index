@@ -62,6 +62,14 @@ async function loadStats() {
   const out = document.getElementById('statsOut');
   if (!r.ok) { out.innerHTML = '<p class="note">Could not load stats.</p>'; return; }
   const s = r.data;
+  if (s.suppressed) {
+    out.innerHTML = '<div class="empty">🔒 Stats are hidden for this filter: fewer than '
+      + esc(s.min_reports) + ' approved reports match. Showing a median for a tiny group '
+      + 'could reveal one person\'s exact salary, so nothing is shown until at least '
+      + esc(s.min_reports) + ' approved reports match. Try widening a filter (e.g. All cities), '
+      + 'or <a href="#report">add your report</a>.</div>';
+    return;
+  }
   if (s.empty) {
     out.innerHTML = '<div class="empty">No approved reports match these filters yet. '
       + 'Be the first — <a href="#report">report your salary anonymously</a>. Nothing is invented here: zero reports means zero figures, not a guess. '
@@ -74,7 +82,6 @@ async function loadStats() {
     + '<div class="card"><span>75th percentile</span><strong>' + pkr(s.p75) + '</strong></div>'
     + '<div class="card"><span>Median total / month (base + bonus ÷ 12)</span><strong>' + pkr(s.median_total_monthly) + '</strong></div>'
     + '<div class="card"><span>Reports counted</span><strong>' + s.count + '</strong></div>'
-    + '<div class="card"><span>Range</span><strong>' + pkr(s.min) + ' – ' + pkr(s.max) + '</strong></div>'
     + '</div>'
     + '<p class="note">Typical pay — the middle 50% of approved reports fall between <strong>' + pkr(s.p25) + '</strong> and <strong>' + pkr(s.p75) + '</strong> per month. The median is the middle value: half of reports are below it, half above.</p>'
     + (s.sample_note ? '<p class="warn">⚠️ ' + esc(s.sample_note) + ' (' + s.count + ' approved report' + (s.count === 1 ? '' : 's') + ').</p>' : '');
@@ -85,8 +92,8 @@ async function loadCompanies() {
   const r = await j('/api/companies');
   const out = document.getElementById('companiesOut');
   if (!r.ok || r.data.companies.length === 0) {
-    out.innerHTML = '<p class="note">No company has 3 approved reports yet, so no company is named here. '
-      + 'Companies with fewer than 3 reports are not listed at all — that rule protects anonymity.</p>';
+    out.innerHTML = '<p class="note">No company has 5 approved reports yet, so no company is named here. '
+      + 'Companies with fewer than 5 reports are not listed at all — that rule protects anonymity.</p>';
     return;
   }
   out.innerHTML = '<div class="table-wrap"><table><thead><tr><th>Company</th><th>Reports</th><th>Median base / month</th></tr></thead><tbody>'

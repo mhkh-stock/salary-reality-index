@@ -9,7 +9,7 @@ const DIR = __dirname;
 const DB = path.join(DIR, 'data', 'test-tmp.sqlite');
 const PORT = 3096;
 const BASE = 'http://127.0.0.1:' + PORT;
-const CODE = 'test-admin';
+const CODE = 'test-admin-code-1234'; // >=16 chars, like production
 
 let passed = 0;
 const failures = [];
@@ -22,9 +22,14 @@ async function j(url, opts) {
   const t = await r.json().catch(() => ({}));
   return { ok: r.ok, status: r.status, data: t };
 }
-async function postReport(body) {
+let ipCounter = 0;
+async function postReport(body, ip) {
+  // Unique fake client IP per report (TRUST_PROXY=1 in the test server) so the
+  // per-IP submit throttle does not fire during bulk test seeding.
+  const useIp = ip || ('10.0.' + Math.floor(ipCounter / 250) + '.' + (ipCounter++ % 250 + 1));
   const r = await j(BASE + '/api/report', { method: 'POST',
-    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': useIp },
+    body: JSON.stringify(body) });
   if (!r.ok) throw new Error('report submit failed: ' + JSON.stringify(r.data));
   return r.data.id;
 }
@@ -49,7 +54,7 @@ async function adminList(status, code, extra) {
 async function main() {
   for (const f of [DB, DB + '-wal', DB + '-shm']) { try { fs.unlinkSync(f); } catch {} }
   const child = spawn('node', ['server.js'], { cwd: DIR, stdio: 'ignore',
-    env: { ...process.env, PORT: String(PORT), DB_FILE: DB, ADMIN_CODE: CODE } });
+    env: { ...process.env, PORT: String(PORT), DB_FILE: DB, ADMIN_CODE: CODE, TRUST_PROXY: '1' } });
   try {
     let ready = false;
     for (let i = 0; i < 50 && !ready; i++) {
@@ -143,47 +148,58 @@ async function main() {
       headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: 'nope', id: pendId }) });
     check('admin approve wrong code 403', wrongApprove.status === 403, wrongApprove.status);
 
-    // 7. Known median case: 50000 / 60000 / 70000 -> median 60000.
-    for (const base of [50000, 60000, 70000]) {
+    // 7. Small-n suppression first: 1..4 approved reports publish NOTHING.
+    for (const base of [50000, 60000, 70000, 80000]) {
       const id = await postReport({ role: 'Data Analyst', city: 'Islamabad', exp_band: '1–3',
         base_monthly_pkr: base, work_type: 'Local Pakistan' });
       await approve(id);
     }
+    const sSupp = await stats('role=' + encodeURIComponent('Data Analyst') + '&city=Islamabad&exp=' + encodeURIComponent('1–3'));
+    check('4 reports: suppressed, no exact count', sSupp.suppressed === true && sSupp.count === null, sSupp);
+    check('4 reports: median/p25/p75/total all null',
+      sSupp.median === null && sSupp.p25 === null && sSupp.p75 === null && sSupp.median_total_monthly === null, sSupp);
+    check('min/max never published', sSupp.min === null && sSupp.max === null, sSupp);
+    // 5th report crosses the floor: 50000..90000 -> median 70000.
+    const id5 = await postReport({ role: 'Data Analyst', city: 'Islamabad', exp_band: '1–3',
+      base_monthly_pkr: 90000, work_type: 'Local Pakistan' });
+    await approve(id5);
     const sMed = await stats('role=' + encodeURIComponent('Data Analyst') + '&city=Islamabad&exp=' + encodeURIComponent('1–3'));
-    check('median case count 3', sMed.count === 3, sMed);
-    check('median 60000', sMed.median === 60000, sMed);
-    check('p25 50000 / p75 70000', sMed.p25 === 50000 && sMed.p75 === 70000, sMed);
-    check('min 50000 / max 70000', sMed.min === 50000 && sMed.max === 70000, sMed);
-    check('median total = 60000 with zero bonuses', sMed.median_total_monthly === 60000, sMed);
-    check('3 reports = not small sample', sMed.sample_note === null, sMed);
+    check('median case count 5', sMed.count === 5 && sMed.suppressed === false, sMed);
+    check('median 70000', sMed.median === 70000, sMed);
+    check('p25 60000 / p75 80000', sMed.p25 === 60000 && sMed.p75 === 80000, sMed);
+    check('min/max still null at n=5', sMed.min === null && sMed.max === null, sMed);
+    check('median total = 70000 with zero bonuses', sMed.median_total_monthly === 70000, sMed);
+    check('5 reports = small sample label', sMed.sample_note !== null, sMed);
+    const badFilter = await j(BASE + '/api/stats?role=Astronaut');
+    check('unknown stats filter -> 400', badFilter.status === 400, badFilter.status);
 
-    // 8. Median total monthly equivalent with bonuses: totals 50000 and 90000.
-    for (const [base, bonus] of [[50000, 0], [70000, 240000]]) {
+    // 8. Median total with bonuses (5 reports): bases 50k,60k,70k,80k,90k;
+    // bonuses make totals 50k,60k,90k,100k,110k -> median base 70k, total 90k.
+    for (const [base, bonus] of [[50000, 0], [60000, 0], [70000, 240000], [80000, 240000], [90000, 240000]]) {
       const id = await postReport({ role: 'QA Engineer', city: 'Lahore', exp_band: '0–1',
         base_monthly_pkr: base, bonus_yearly_pkr: bonus, work_type: 'Local Pakistan' });
       await approve(id);
     }
     const sTot = await stats('role=' + encodeURIComponent('QA Engineer') + '&city=Lahore&exp=' + encodeURIComponent('0–1'));
-    check('bonus median base 60000', sTot.median === 60000, sTot);
-    check('bonus median total 70000', sTot.median_total_monthly === 70000, sTot);
-    check('2 reports = small sample label', sTot.sample_note !== null, sTot);
+    check('bonus median base 70000', sTot.median === 70000, sTot);
+    check('bonus median total 90000', sTot.median_total_monthly === 90000, sTot);
 
-    // 9. Company hidden below 3, shown at 3.
+    // 9. Company hidden below 5, shown at 5.
     const coIds = [];
-    for (const base of [90000, 110000]) {
+    for (const base of [90000, 110000, 100000, 95000]) {
       const id = await postReport({ role: 'Web Developer', city: 'Karachi', exp_band: '3–5',
         base_monthly_pkr: base, work_type: 'Local Pakistan', company: 'TestCo' });
       await approve(id); coIds.push(id);
     }
     const co2 = await j(BASE + '/api/companies');
-    check('company hidden below 3 reports',
+    check('company hidden below 5 reports',
       !co2.data.companies.some((c) => c.company === 'TestCo'), co2.data.companies);
     const id3 = await postReport({ role: 'Web Developer', city: 'Karachi', exp_band: '3–5',
-      base_monthly_pkr: 100000, work_type: 'Local Pakistan', company: 'TestCo' });
+      base_monthly_pkr: 105000, work_type: 'Local Pakistan', company: 'TestCo' });
     await approve(id3); coIds.push(id3);
     const co3 = await j(BASE + '/api/companies');
     const testCo = co3.data.companies.find((c) => c.company === 'TestCo');
-    check('company shown at 3 reports', !!testCo && testCo.count === 3, co3.data.companies);
+    check('company shown at 5 reports', !!testCo && testCo.count === 5, co3.data.companies);
     check('company median 100000', !!testCo && testCo.median_base === 100000, testCo);
 
     // 10. Hide removes a report from stats and from the company list.
@@ -191,7 +207,7 @@ async function main() {
       headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: CODE, id: id3 }) });
     check('hide succeeds', hide.ok === true, hide);
     const coAfter = await j(BASE + '/api/companies');
-    check('company hidden again after hide drops it below 3',
+    check('company hidden again after hide drops it below 5',
       !coAfter.data.companies.some((c) => c.company === 'TestCo'), coAfter.data.companies);
 
     // 11. Reject keeps a report out of stats.
@@ -207,6 +223,8 @@ async function main() {
     const home = await fetch(BASE + '/');
     const homeText = await home.text();
     check('homepage 200 + title', home.ok && homeText.includes('Salary Reality Index'), home.status);
+    check('homepage has no 100% anonymous claim', !homeText.includes('100% anonymous'));
+    check('homepage states 5-report floor', homeText.includes('at least 5 approved reports'));
     const adminPage = await fetch(BASE + '/admin.html');
     check('admin page 200', adminPage.ok, adminPage.status);
 
@@ -238,7 +256,7 @@ async function main() {
     check('reject approved -> 200', (await adminAct('reject', smId)).ok === true);
     check('restore rejected via approve -> 200', (await adminAct('approve', smId)).ok === true);
     const sSm = await stats('role=' + encodeURIComponent('Digital Marketer') + '&city=Multan&exp=' + encodeURIComponent('3–5'));
-    check('restored report counts again', sSm.count === 1 && sSm.median === 77000, sSm);
+    check('restored single report stays suppressed (no exact salary)', sSm.suppressed === true && sSm.median === null && sSm.count === null, sSm);
 
     // 14b. Admin-queue pagination. Two pending reports already exist (the
     // 999999 probe from §5 and the just-under-cap bonus report from 4b,
@@ -290,6 +308,49 @@ async function main() {
     const stillUp = await j(BASE + '/api/meta');
     check('server still serves after a 413', stillUp.ok === true, stillUp.status);
 
+    // 14e. Submit throttle: 5/hour per IP-hash, 6th is 429.
+    let lastSubmit = null;
+    for (let i = 0; i < 6; i++) {
+      lastSubmit = await j(BASE + '/api/report', { method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '203.0.113.7' },
+        body: JSON.stringify({ role: 'Accountant', city: 'Multan', exp_band: '5+',
+          base_monthly_pkr: 50000, work_type: 'Local Pakistan' }) });
+    }
+    check('6th submit in an hour from one IP -> 429', lastSubmit.status === 429, lastSubmit.status);
+    const otherIp = await j(BASE + '/api/report', { method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '203.0.113.8' },
+      body: JSON.stringify({ role: 'Accountant', city: 'Multan', exp_band: '5+',
+        base_monthly_pkr: 50000, work_type: 'Local Pakistan' }) });
+    check('different IP can still submit', otherIp.status === 200, otherIp.status);
+
+    // 14f. Admin-code throttle: 10 failures from one IP, then even the
+    // correct code from that IP is 429; another IP still works.
+    for (let i = 0; i < 10; i++) {
+      await j(BASE + '/api/admin/reports?status=pending',
+        { headers: { Authorization: 'Bearer wrong-code-guess', 'X-Forwarded-For': '198.51.100.9' } });
+    }
+    const lockedOut = await j(BASE + '/api/admin/reports?status=pending',
+      { headers: { Authorization: 'Bearer ' + CODE, 'X-Forwarded-For': '198.51.100.9' } });
+    check('admin locked out after 10 failures (429 even with correct code)',
+      lockedOut.status === 429, lockedOut.status);
+    const stillWorks = await j(BASE + '/api/admin/reports?status=pending',
+      { headers: { Authorization: 'Bearer ' + CODE, 'X-Forwarded-For': '198.51.100.10' } });
+    check('admin from another IP still works', stillWorks.status === 200, stillWorks.status);
+
+    // 14g. Bulk reject pending ids; approved ids untouched.
+    const b1 = await postReport({ role: 'Accountant', city: 'Quetta', exp_band: '5+',
+      base_monthly_pkr: 41000, work_type: 'Local Pakistan' });
+    const b2 = await postReport({ role: 'Accountant', city: 'Quetta', exp_band: '5+',
+      base_monthly_pkr: 42000, work_type: 'Local Pakistan' });
+    const bulk = await j(BASE + '/api/admin/bulk-reject', { method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: CODE, ids: [b1, b2, 999999] }) });
+    check('bulk reject rejects 2 pending', bulk.ok && bulk.data.rejected === 2, bulk.data);
+    const bulkBad = await j(BASE + '/api/admin/bulk-reject', { method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: CODE, ids: [] }) });
+    check('bulk reject empty ids -> 400', bulkBad.status === 400, bulkBad.status);
+
     // 15. Fail-closed: a server started without ADMIN_CODE must exit, not serve.
     const DB2 = DB + '2';
     for (const f of [DB2, DB2 + '-wal', DB2 + '-shm']) { try { fs.unlinkSync(f); } catch {} }
@@ -304,6 +365,13 @@ async function main() {
     try { const r = await fetch('http://127.0.0.1:3095/api/meta'); noServe = !r.ok; } catch { noServe = true; }
     check('nothing listening without ADMIN_CODE', noServe);
     try { child2.kill(); } catch {}
+    const child3 = spawn('node', ['server.js'], { cwd: DIR, stdio: 'ignore',
+      env: { ...process.env, PORT: '3094', DB_FILE: DB2, ADMIN_CODE: 'short' } });
+    let exit3 = null;
+    child3.on('exit', (c) => { exit3 = c; });
+    for (let i = 0; i < 30 && exit3 === null; i++) await new Promise((r) => setTimeout(r, 100));
+    check('server exits with ADMIN_CODE under 16 chars', exit3 !== null && exit3 !== 0, exit3);
+    try { child3.kill(); } catch {}
     for (const f of [DB2, DB2 + '-wal', DB2 + '-shm']) { try { fs.unlinkSync(f); } catch {} }
   } finally {
     child.kill();

@@ -17,7 +17,7 @@
 <section class="hero">
   <h1>Asli tankhwah, asli data <span class="urdu">— اصل تنخواہ، اصل ڈیٹا</span></h1>
   <p>What do Pakistani graduates <em>actually</em> earn? No blog ranges, no guesses — medians from anonymous reports by people doing the job, plus published figures from Levels.fyi, PayScale and Indeed, each shown with its source.</p>
-  <p class="warn">🔒 <strong>100% anonymous.</strong> We never ask your name, email or company login. Every report starts PENDING and only counts after admin approval. No report is ever presented as verified employment.</p>
+  <p class="warn">🔒 <strong>No name, no email, no login.</strong> Our database stores no raw IP address — only a one-way hashed value used to stop spam flooding, deleted automatically. Honest limit: the hosting platform's own request logs can still see connection IPs, so no website can promise absolute anonymity. Stats are shown only when at least 5 approved reports match, so a small group can never reveal one person's salary. Every report starts PENDING and only counts after admin approval. No report is ever presented as verified employment.</p>
 </section>
 
 <section class="section" id="report">
@@ -55,7 +55,7 @@
     <button type="submit">Submit anonymously</button>
   </form>
   <p id="reportMsg" class="note"></p>
-  <p class="note">Company names are shown only when at least 3 approved reports name that company. With fewer, the company stays hidden — that protects you.</p>
+  <p class="note">Company names are shown only when at least 5 approved reports name that company. With fewer, the company stays hidden — that protects you.</p>
 </section>
 
 <section class="section" id="stats">
@@ -72,7 +72,7 @@
 
 <section class="section" id="companies">
   <h2>Company medians</h2>
-  <p class="note">A company appears here only when at least 3 approved reports name it. Anything less stays hidden — see the rule, not a guess.</p>
+  <p class="note">A company appears here only when at least 5 approved reports name it. Anything less stays hidden — see the rule, not a guess.</p>
   <div id="companiesOut"></div>
 </section>
 
@@ -85,7 +85,7 @@
 </section>
 
 <footer>
-  <p><strong>Honest limits:</strong> community medians come only from approved anonymous reports and are only as good as their sample size — small samples are labelled. Published reference figures are other platforms' data, shown with source, not the app's own. No report is ever presented as verified employment. No names, emails or logins are ever collected.</p>
+  <p><strong>Honest limits:</strong> community medians come only from approved anonymous reports and are only as good as their sample size — groups under 5 reports are hidden entirely and small samples are labelled. Published reference figures are other platforms' data, shown with source, not the app's own. No report is ever presented as verified employment. No names, emails or logins are ever collected.</p>
   <p><a href="/admin.html">Admin</a> · Salary Reality Index — built for Pakistani graduates.</p>
 </footer>
 <script src="/app.js"></script>

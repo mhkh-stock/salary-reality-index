@@ -9,6 +9,7 @@ function esc(s) {
 function pkr(n) { return 'PKR ' + Math.round(n).toLocaleString('en-PK'); }
 
 let page = 1;
+let currentRows = [];
 const PER_PAGE = 20;
 
 async function load() {
@@ -19,6 +20,7 @@ async function load() {
   const r = await j('/api/admin/reports?status=' + status + '&page=' + page + '&per_page=' + PER_PAGE,
     { headers: { Authorization: 'Bearer ' + code } });
   if (!r.ok) { msg.textContent = '❌ ' + (r.data.error || 'Could not load.'); list.innerHTML = ''; return; }
+  currentRows = r.data.rows;
   msg.textContent = r.data.total + ' report(s) — page ' + r.data.page + ' of ' + r.data.total_pages + '.';
   if (r.data.rows.length === 0) { list.innerHTML = '<p class="note">Queue is empty for this filter.</p>'; return; }
   list.innerHTML = '<div class="table-wrap"><table><thead><tr><th>Role / City / Exp</th><th>Base / Bonus</th><th>Work / Company</th><th>Status</th><th>Actions</th></tr></thead><tbody>'
@@ -49,3 +51,15 @@ async function load() {
   if (next) next.addEventListener('click', () => { page++; load(); });
 }
 document.getElementById('load').addEventListener('click', () => { page = 1; load(); });
+
+document.getElementById('bulkReject').addEventListener('click', async () => {
+  const msg = document.getElementById('msg');
+  const ids = currentRows.filter((x) => x.status === 'pending').map((x) => x.id);
+  if (!ids.length) { msg.textContent = 'No pending reports on this page.'; return; }
+  if (!confirm('Reject ' + ids.length + ' pending report(s) on this page?')) return;
+  const rr = await j('/api/admin/bulk-reject', { method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ code: document.getElementById('code').value, ids }) });
+  msg.textContent = rr.ok ? '✅ Rejected ' + rr.data.rejected + '.' : '❌ ' + (rr.data.error || 'Failed.');
+  if (rr.ok) load();
+});
