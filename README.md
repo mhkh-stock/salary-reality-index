@@ -1,5 +1,7 @@
 # Salary Reality Index — Real Pakistani Salaries, From Real Reports
 
+**Live:** https://salary-reality-index.netlify.app (Netlify)
+
 Anonymous, graduate-focused salary board for Pakistan. No names, no emails,
 no logins — ever. Community medians come **only** from admin-approved
 anonymous reports. Published figures from other platforms are shown in a
