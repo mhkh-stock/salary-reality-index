@@ -1,0 +1,27 @@
+# Salary Reality Index — Netlify site config.
+# CREDIT DISCIPLINE (Free plan, 300 shared credits/month):
+#  - Production deploy = 15 credits. Deploy previews are free.
+#  - NEVER enable auto-deploy on every push. Batch changes, preview first,
+#    then ONE production deploy.
+#  - If this site is ever connected to Git, turn OFF automatic production
+#    deploys (Site settings > Build & deploy > Continuous deployment) and
+#    deploy manually with the CLI commands in README.md.
+[build]
+  command = "npm run build"
+  publish = "public"
+  functions = "netlify/functions"
+
+[build.environment]
+  NODE_VERSION = "22"
+
+[functions]
+  node_bundler = "esbuild"
+
+# Security headers for the static frontend. Function responses set the same
+# headers themselves (lib/core.mjs).
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Content-Type-Options = "nosniff"
+    X-Frame-Options = "DENY"
+    Referrer-Policy = "no-referrer"

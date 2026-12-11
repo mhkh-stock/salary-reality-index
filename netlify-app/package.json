@@ -1,0 +1,1 @@
+{"dependencies":{"@netlify/database":"2.0.4"},"description":"Salary Reality Index on Netlify: static frontend + Functions + Netlify Database (Postgres).","devDependencies":{"pg-mem":"^3.0.5"},"engines":{"node":">=20"},"name":"salary-reality-index-netlify","private":true,"scripts":{"build":"node scripts/verify.mjs","test":"node test.mjs"},"type":"module","version":"1.0.0"}
